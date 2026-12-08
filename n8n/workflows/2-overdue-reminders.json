@@ -1,0 +1,352 @@
+{
+  "id": "LLoverdueRemind1",
+  "name": "LendLoop · Overdue reminders",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      },
+      "id": "75255edd-da9b-555b-b655-cba6af1eeed6",
+      "name": "Every day at 09:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "fe9e9f3f-b8cc-5a4a-b143-65f45024116d",
+      "name": "Run now (npm run reminders)",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n// Sign n8n -> LendLoop calls: HMAC-SHA256 over \"timestamp.METHOD path.body\".\n// The secret comes from the LENDLOOP_N8N_TO_APP_SECRET env var, never from this file.\nfunction signCall(method, path, payload) {\n  const body = payload === undefined ? '' : JSON.stringify(payload);\n  const ts = String(Math.floor(Date.now() / 1000));\n  const signature = crypto.createHmac('sha256', $env.LENDLOOP_N8N_TO_APP_SECRET)\n    .update(`${ts}.${method} ${path}.${body}`).digest('hex');\n  return { url: $env.LENDLOOP_CONVEX_SITE_URL + path, body, ts, signature };\n}\nreturn [{ json: signCall('GET', '/n8n/overdue') }];\n"
+      },
+      "id": "4a0cea4e-a486-5b2d-9c77-14e4fac90ef7",
+      "name": "Sign fetch",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "611c7d3a-aa20-53da-84f8-6a9b44d05005",
+      "name": "Fetch overdue loans",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "loans",
+        "options": {}
+      },
+      "id": "2004474e-e825-5919-a7f7-7adfae4209cd",
+      "name": "One item per loan",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d16310e8-ba32-5e1d-8b70-93e1ac8f1943",
+              "leftValue": "={{ $json.to.email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "a3919763-1b94-5a5e-b83c-879f4193e979",
+      "name": "Wants email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "LendLoop <notices@lendloop.local>",
+        "toEmail": "={{ $json.to.email }}",
+        "subject": "LendLoop: please return what you borrowed",
+        "emailFormat": "text",
+        "text": "=Hi {{ $json.to.firstName }},\n\n{{ $json.message }}\n\nOpen LendLoop: http://localhost:3000/requests\n",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "0f1fc1cf-01ac-5ef0-a848-7dda34baa8d5",
+      "name": "Send reminder",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1100,
+        200
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "LLsmtpMailpit001",
+          "name": "LendLoop SMTP (Mailpit)"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n// Sign n8n -> LendLoop calls: HMAC-SHA256 over \"timestamp.METHOD path.body\".\n// The secret comes from the LENDLOOP_N8N_TO_APP_SECRET env var, never from this file.\nfunction signCall(method, path, payload) {\n  const body = payload === undefined ? '' : JSON.stringify(payload);\n  const ts = String(Math.floor(Date.now() / 1000));\n  const signature = crypto.createHmac('sha256', $env.LENDLOOP_N8N_TO_APP_SECRET)\n    .update(`${ts}.${method} ${path}.${body}`).digest('hex');\n  return { url: $env.LENDLOOP_CONVEX_SITE_URL + path, body, ts, signature };\n}\nconst loan = $('One item per loan').item.json;\nreturn { json: signCall('POST', '/n8n/reminders', {\n  requestId: loan.requestId, day: loan.day, status: 'sent',\n}) };\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "26314169-e37f-5fea-938e-4796b5c376a5",
+      "name": "Mark sent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n// Sign n8n -> LendLoop calls: HMAC-SHA256 over \"timestamp.METHOD path.body\".\n// The secret comes from the LENDLOOP_N8N_TO_APP_SECRET env var, never from this file.\nfunction signCall(method, path, payload) {\n  const body = payload === undefined ? '' : JSON.stringify(payload);\n  const ts = String(Math.floor(Date.now() / 1000));\n  const signature = crypto.createHmac('sha256', $env.LENDLOOP_N8N_TO_APP_SECRET)\n    .update(`${ts}.${method} ${path}.${body}`).digest('hex');\n  return { url: $env.LENDLOOP_CONVEX_SITE_URL + path, body, ts, signature };\n}\nconst loan = $('One item per loan').item.json;\nreturn { json: signCall('POST', '/n8n/reminders', {\n  requestId: loan.requestId, day: loan.day, status: 'failed', error: String($json.error?.message ?? $json.error ?? 'Email failed'),\n}) };\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "8b5754f0-973a-5d6f-b9be-68358bbbb642",
+      "name": "Mark failed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}"
+      },
+      "id": "196275ed-21a5-5234-bef2-959de99dc42b",
+      "name": "Write back reminder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    }
+  ],
+  "connections": {
+    "Every day at 09:00": {
+      "main": [
+        [
+          {
+            "node": "Sign fetch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (npm run reminders)": {
+      "main": [
+        [
+          {
+            "node": "Sign fetch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign fetch": {
+      "main": [
+        [
+          {
+            "node": "Fetch overdue loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch overdue loans": {
+      "main": [
+        [
+          {
+            "node": "One item per loan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per loan": {
+      "main": [
+        [
+          {
+            "node": "Wants email?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wants email?": {
+      "main": [
+        [
+          {
+            "node": "Send reminder",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send reminder": {
+      "main": [
+        [
+          {
+            "node": "Mark sent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark sent": {
+      "main": [
+        [
+          {
+            "node": "Write back reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark failed": {
+      "main": [
+        [
+          {
+            "node": "Write back reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "errorWorkflow": "LLerrorHandler01"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

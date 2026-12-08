@@ -1,0 +1,68 @@
+name: lendloop
+
+services:
+  convex:
+    image: ghcr.io/convex/convex-backend:latest
+    stop_grace_period: 10s
+    stop_signal: SIGINT
+    ports:
+      - "3210:3210"
+      - "3211:3211"
+    volumes:
+      - convex-data:/convex/data
+    environment:
+      CONVEX_CLOUD_ORIGIN: http://127.0.0.1:3210
+      CONVEX_SITE_ORIGIN: http://127.0.0.1:3211
+      DISABLE_BEACON: "true"
+      REDACT_LOGS_TO_CLIENT: "true"
+      DO_NOT_REQUIRE_SSL: "true"
+    healthcheck:
+      test: curl -f http://localhost:3210/version
+      interval: 5s
+      start_period: 10s
+
+  convex-dashboard:
+    image: ghcr.io/convex/convex-dashboard:latest
+    stop_grace_period: 10s
+    stop_signal: SIGINT
+    ports:
+      - "6791:6791"
+    environment:
+      NEXT_PUBLIC_DEPLOYMENT_URL: http://127.0.0.1:3210
+    depends_on:
+      convex:
+        condition: service_healthy
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    ports:
+      - "5678:5678"
+    volumes:
+      - n8n-data:/home/node/.n8n
+      - ./n8n:/lendloop:ro
+    environment:
+      N8N_LISTEN_ADDRESS: 0.0.0.0
+      GENERIC_TIMEZONE: Europe/London
+      TZ: Europe/London
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_SECURE_COOKIE: "false"
+      # Code nodes may read these LENDLOOP_* values; secrets come from .env, never from the workflow files.
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      NODE_FUNCTION_ALLOW_BUILTIN: crypto
+      LENDLOOP_APP_TO_N8N_SECRET: ${APP_TO_N8N_SECRET:?run npm run setup first}
+      LENDLOOP_N8N_TO_APP_SECRET: ${N8N_TO_APP_SECRET:?run npm run setup first}
+      LENDLOOP_CONVEX_SITE_URL: http://convex:3211
+    depends_on:
+      convex:
+        condition: service_healthy
+
+  mailpit:
+    image: ghcr.io/axllent/mailpit:latest
+    ports:
+      - "8025:8025"
+      - "1025:1025"
+
+volumes:
+  convex-data:
+  n8n-data:

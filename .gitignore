@@ -1,0 +1,23 @@
+.playwright-cli/
+
+# dependencies and builds
+/node_modules
+/.next/
+/out/
+/coverage
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
+*.pem
+npm-debug.log*
+
+# env files: never commit secrets (the example file is safe)
+.env*
+!.env.example
+
+# Clerk CLI local state
+.clerk/
+
+# Machine-specific compose overrides
+docker-compose.override.yml
+.n8n-cred.tmp.json

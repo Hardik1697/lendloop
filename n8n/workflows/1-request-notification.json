@@ -1,0 +1,525 @@
+{
+  "id": "LLrequestNotify1",
+  "name": "LendLoop · Request notification",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-notify",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "f3ab6c66-9136-50bd-8717-9e81884ac57e",
+      "name": "Webhook from LendLoop",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "6c7421c8-d8ab-5a25-8657-8e6a9473b705"
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n// Verify LendLoop's HMAC signature before trusting anything in the request.\nconst { headers = {}, body = {} } = $input.first().json;\nconst ts = headers['x-lendloop-timestamp'] || '';\nconst sig = String(headers['x-lendloop-signature'] || '');\nconst secret = $env.LENDLOOP_APP_TO_N8N_SECRET;\nconst text = `${ts}.POST /webhook/lendloop-notify.${JSON.stringify(body)}`;\nconst expected = secret ? crypto.createHmac('sha256', secret).update(text).digest('hex') : '';\nconst fresh = Math.abs(Date.now() / 1000 - Number(ts)) <= 300;\nconst valid = Boolean(secret) && fresh && sig.length === expected.length &&\n  crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));\n// Keep only the fields the notice needs.\nreturn [{ json: { valid, outboxId: body.outboxId, event: body.event, to: body.to, message: body.message, chat: body.chat ?? null } }];\n"
+      },
+      "id": "4fce28bb-9c70-5fd1-bc6d-a44e1dab4f8d",
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "74c0822f-8d8a-5e14-9961-202cd9849309",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "d0db77b6-a37b-5e3b-86d9-c6846dda498b",
+      "name": "Signature valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true } }}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "a8daad86-878a-53b6-b870-04f1e2f5173a",
+      "name": "Accept",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { error: 'bad signature' } }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "49394fcf-d474-54e1-b8f1-7c4015abbb4f",
+      "name": "Reject",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d16310e8-ba32-5e1d-8b70-93e1ac8f1943",
+              "leftValue": "={{ $json.to.email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "a3919763-1b94-5a5e-b83c-879f4193e979",
+      "name": "Wants email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "LendLoop <notices@lendloop.local>",
+        "toEmail": "={{ $json.to.email }}",
+        "subject": "=LendLoop: {{ $json.message.length > 60 ? $json.message.slice(0, 57) + '…' : $json.message }}",
+        "emailFormat": "text",
+        "text": "=Hi {{ $json.to.firstName }},\n\n{{ $json.message }}\n\nOpen LendLoop: http://localhost:3000\n",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "6e62f1cc-9e8e-51f9-a202-0f8e7d29f844",
+      "name": "Send email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1100,
+        100
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "LLsmtpMailpit001",
+          "name": "LendLoop SMTP (Mailpit)"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n// Sign n8n -> LendLoop calls: HMAC-SHA256 over \"timestamp.METHOD path.body\".\n// The secret comes from the LENDLOOP_N8N_TO_APP_SECRET env var, never from this file.\nfunction signCall(method, path, payload) {\n  const body = payload === undefined ? '' : JSON.stringify(payload);\n  const ts = String(Math.floor(Date.now() / 1000));\n  const signature = crypto.createHmac('sha256', $env.LENDLOOP_N8N_TO_APP_SECRET)\n    .update(`${ts}.${method} ${path}.${body}`).digest('hex');\n  return { url: $env.LENDLOOP_CONVEX_SITE_URL + path, body, ts, signature };\n}\nconst v = $('Verify signature').first().json;\nconst email = $('Send email').isExecuted ? 'sent' : 'skipped';\nreturn [{ json: signCall('POST', '/n8n/notice-delivered', { outboxId: v.outboxId, email }) }];\n"
+      },
+      "id": "14b62308-40c7-5246-b91d-ab12ab187180",
+      "name": "Sign write-back",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}"
+      },
+      "id": "27bf34c5-9dc4-50f8-9cf0-138f55821749",
+      "name": "Write back to LendLoop",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n// Sign n8n -> LendLoop calls: HMAC-SHA256 over \"timestamp.METHOD path.body\".\n// The secret comes from the LENDLOOP_N8N_TO_APP_SECRET env var, never from this file.\nfunction signCall(method, path, payload) {\n  const body = payload === undefined ? '' : JSON.stringify(payload);\n  const ts = String(Math.floor(Date.now() / 1000));\n  const signature = crypto.createHmac('sha256', $env.LENDLOOP_N8N_TO_APP_SECRET)\n    .update(`${ts}.${method} ${path}.${body}`).digest('hex');\n  return { url: $env.LENDLOOP_CONVEX_SITE_URL + path, body, ts, signature };\n}\nconst v = $('Verify signature').first().json;\nconst err = $json.error;\nconst message = String(err?.message ?? err ?? 'Email failed');\nreturn [{ json: signCall('POST', '/n8n/automation-runs', {\n  runKey: `notify-${$execution.id}`, workflow: $workflow.name, error: `Send email: ${message}`, outboxId: v.outboxId, channel: 'email',\n}) }];\n"
+      },
+      "id": "f6359758-7fb5-5e28-bb6a-91921e2ac752",
+      "name": "Sign failure report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}"
+      },
+      "id": "1a70a0ef-082f-50f1-bda2-638d6091ad04",
+      "name": "Report failure to LendLoop",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cb8e3e01-e26a-5ca6-9486-d2ee24fdf3ac",
+              "leftValue": "={{ $json.chat?.url }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "046fc681-106d-5898-b08a-bd5566cb2e85",
+      "name": "Wants chat?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Post to the user's Discord or Slack webhook. Check the address again here:\n// only https links on Discord's or Slack's own webhook hosts are allowed.\nconst { chat, message } = $input.first().json;\nconst m = /^https:\\/\\/([a-z0-9.-]+)(\\/[^\\s?#]*)$/i.exec(String(chat?.url ?? ''));\nconst host = m?.[1].toLowerCase();\nconst path = m?.[2] ?? '';\nconst ok = Boolean(m) &&\n  ((['discord.com', 'discordapp.com'].includes(host) && path.startsWith('/api/webhooks/')) ||\n   (host === 'hooks.slack.com' && path.startsWith('/services/')));\nif (!ok) throw new Error('Refusing to post to a non-Discord/Slack address');\nconst text = `LendLoop: ${message}`;\nreturn [{ json: { url: `https://${host}${path}`, body: JSON.stringify(chat.type === 'discord' ? { content: text } : { text }) } }];\n"
+      },
+      "id": "04d4bba1-e93b-530e-84fe-1ce02ddb0d16",
+      "name": "Build chat post",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "54b83739-c675-5d36-8e1e-72fed9e7154a",
+      "name": "Post to Discord or Slack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        420
+      ],
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n// Sign n8n -> LendLoop calls: HMAC-SHA256 over \"timestamp.METHOD path.body\".\n// The secret comes from the LENDLOOP_N8N_TO_APP_SECRET env var, never from this file.\nfunction signCall(method, path, payload) {\n  const body = payload === undefined ? '' : JSON.stringify(payload);\n  const ts = String(Math.floor(Date.now() / 1000));\n  const signature = crypto.createHmac('sha256', $env.LENDLOOP_N8N_TO_APP_SECRET)\n    .update(`${ts}.${method} ${path}.${body}`).digest('hex');\n  return { url: $env.LENDLOOP_CONVEX_SITE_URL + path, body, ts, signature };\n}\nconst v = $('Verify signature').first().json;\nconst err = $json.error;\nreturn [{ json: signCall('POST', '/n8n/automation-runs', {\n  runKey: `chat-${$execution.id}`, workflow: $workflow.name,\n  error: `Post to ${v.chat?.type ?? 'chat'}: ${String(err?.message ?? err ?? 'failed')}`, outboxId: v.outboxId, channel: 'chat',\n}) }];\n"
+      },
+      "id": "03693eb5-033b-5156-977e-b9c0ec05e235",
+      "name": "Sign chat failure report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        520
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook from LendLoop": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Signature valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature valid?": {
+      "main": [
+        [
+          {
+            "node": "Accept",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Accept": {
+      "main": [
+        [
+          {
+            "node": "Wants email?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Wants chat?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wants email?": {
+      "main": [
+        [
+          {
+            "node": "Send email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sign write-back",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send email": {
+      "main": [
+        [
+          {
+            "node": "Sign write-back",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sign failure report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign write-back": {
+      "main": [
+        [
+          {
+            "node": "Write back to LendLoop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign failure report": {
+      "main": [
+        [
+          {
+            "node": "Report failure to LendLoop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wants chat?": {
+      "main": [
+        [
+          {
+            "node": "Build chat post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build chat post": {
+      "main": [
+        [
+          {
+            "node": "Post to Discord or Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post to Discord or Slack": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Sign chat failure report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign chat failure report": {
+      "main": [
+        [
+          {
+            "node": "Report failure to LendLoop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "errorWorkflow": "LLerrorHandler01"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

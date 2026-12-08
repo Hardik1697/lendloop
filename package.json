@@ -1,0 +1,36 @@
+{
+  "name": "lendloop",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p convex",
+    "setup": "node scripts/setup.mjs",
+    "reminders": "docker compose exec -T -e N8N_RUNNERS_BROKER_PORT=5690 -e N8N_PORT=5692 n8n n8n execute --id=LLoverdueRemind1",
+    "check:secrets": "node scripts/check-secrets.mjs",
+    "check": "npm run typecheck && npm run lint && npm test && npm run check:secrets"
+  },
+  "dependencies": {
+    "@clerk/nextjs": "^7.12.0",
+    "convex": "^1.51.1",
+    "next": "16.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@edge-runtime/vm": "^5.0.0",
+    "@types/node": "^22.20.7",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "convex-test": "^0.0.76",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.0",
+    "prettier": "^3.10.2",
+    "typescript": "^5",
+    "vitest": "^5.1.2"
+  }
+}
